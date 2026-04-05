@@ -34,17 +34,41 @@ class RAGChatbot:
         self._index_path = self.data_dir / "index.json"
 
     def load_document(self, path: str) -> dict:
-        """Load and index a document."""
-        result = self.processor.process_file(path)
-        count = self.pipeline.add_text(result.raw_text, source=str(path))
+        """Load and index a document (PDF, TXT, MD)."""
+        p = Path(path)
+
+        # PDF: extract text with PyPDF2
+        if p.suffix.lower() == ".pdf":
+            text = self._extract_pdf(p)
+        else:
+            result = self.processor.process_file(path)
+            text = result.raw_text
+
+        count = self.pipeline.add_text(text, source=str(path))
         self._save_index()
         return {
             "file": str(path),
-            "format": result.format,
+            "format": p.suffix.lower(),
             "chunks": count,
-            "words": result.word_count,
-            "sections": len(result.sections),
+            "words": len(text.split()),
         }
+
+    @staticmethod
+    def _extract_pdf(path: Path) -> str:
+        """Extract text from PDF using PyPDF2."""
+        try:
+            from PyPDF2 import PdfReader
+            reader = PdfReader(str(path))
+            pages = []
+            for page in reader.pages:
+                text = page.extract_text()
+                if text:
+                    pages.append(text)
+            return "\n\n".join(pages)
+        except ImportError:
+            return path.read_text(encoding="utf-8", errors="replace")
+        except Exception as e:
+            return f"Error reading PDF: {e}"
 
     def ask(self, question: str) -> QueryResult:
         """Ask a question about loaded documents."""
